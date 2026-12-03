@@ -27,20 +27,20 @@ month_names = {
 }
 
 ROUND_RANGES = {
-    'Jan': {'date': 9,  'status': 11},  # J=วันที่, L=สถานะ
-    'May': {'date': 12, 'status': 14},  # M=วันที่, O=สถานะ
-    'Aug': {'date': 15, 'status': 17},  # P=วันที่, R=สถานะ
-    'Sep': {'date': 18, 'status': 20},  # S=วันที่, U=สถานะ
-    'Oct': {'date': 21, 'status': 23},  # V=วันที่, X=สถานะ
-    'Nov': {'date': 24, 'status': 26},  # Y=วันที่, AA=สถานะ
+    'Jan': {'date': 9,  'status': 11},
+    'May': {'date': 12, 'status': 14},
+    'Aug': {'date': 15, 'status': 17},
+    'Sep': {'date': 18, 'status': 20},
+    'Oct': {'date': 21, 'status': 23},
+    'Nov': {'date': 24, 'status': 26},
 }
 
 TARGET_MONTHS = list(ROUND_RANGES.keys())
 
 DATA_START_ROW = 6       
 DEFAULT_CE_YEAR = 1969
-COL_PURPOSE_INDEX = 7    # H = Monitoring Purpose
-COL_FREQ_INDEX = 8       # I = Frequency Times/Year
+COL_PURPOSE_INDEX = 7    
+COL_FREQ_INDEX = 8       
 
 STATUS_COLORS = {
     'ตรวจแล้ว': '#2ecc71',
@@ -616,7 +616,7 @@ st.sidebar.info(f"📊 แสดง {len(filtered_df)} รายการ")
 
 
 # ============================================
-# MAIN - 6 metrics (นับแบบรายเดือน / รายรอบ เหมือนหน้าเสียง)
+# MAIN - 6 metrics (แก้ไขให้นับตามแถว/แท่ง)
 # ============================================
 # 1. จำนวนจุดตรวจ/ครั้ง
 location_count = filtered_df['บริเวณที่ตรวจวัด'].nunique() if not filtered_df.empty else 0
@@ -628,21 +628,20 @@ if not filtered_df.empty:
     df_freq['Freq_Num'] = df_freq['Frequency'].astype(str).str.extract(r'(\d+)').astype(float).fillna(0)
     freq_total = int(df_freq['Freq_Num'].max()) if not df_freq['Freq_Num'].empty else 0
 
-# 3. เป้าหมายเดือนทั้งหมด (นับตามรอบเดือนในข้อมูลที่กรอง)
-total_target = filtered_df['รอบ'].nunique() if not filtered_df.empty else 0
+# 3. คำนวณ "ตรวจแล้ว" (นับจำนวนแถว/แท่งสีเขียว)
+status_checked = ['ตรวจแล้ว', 'ส่ง Test Report']
+completed = int(filtered_df['สถานะ'].isin(status_checked).sum()) if not filtered_df.empty else 0
 
-# 4. ตรวจแล้ว (นับจำนวนเดือนที่มีสถานะ 'ตรวจแล้ว')
-if not filtered_df.empty:
-    completed_months = filtered_df[filtered_df['สถานะ'] == 'ตรวจแล้ว']['รอบ'].nunique()
-else:
-    completed_months = 0
+# 4. คำนวณ "ยังไม่ตรวจ" (นับจำนวนแถว/แท่งสีส้ม)
+status_not_checked = ['รอเปิด Permit', 'อยู่ระหว่างออกผล', 'ยังไม่ตรวจ']
+not_checked = int(filtered_df['สถานะ'].isin(status_not_checked).sum()) if not filtered_df.empty else 0
 
-# 5. ยังไม่ตรวจ (จำนวนเดือนที่เหลือ)
-not_checked_months = max(0, total_target - completed_months)
+# 5. ความคืบหน้า
+total_required = completed + not_checked
+progress_pct = (completed / total_required * 100) if total_required > 0 else 0
 
-# 6. ความคืบหน้า & ยังไม่ถึงกำหนดตรวจ
-progress_pct = (completed_months / total_target * 100) if total_target > 0 else 0
-not_yet_due_pct = (not_checked_months / total_target * 100) if total_target > 0 else 0
+# 6. ยังไม่ถึงกำหนดตรวจ
+not_yet_due_pct = (not_checked / total_required * 100) if total_required > 0 else 0
 
 
 # เริ่มแสดงผล
@@ -653,14 +652,14 @@ with col1:
 with col2:
     st.metric("⏱️ ความถี่ในการตรวจ (ครั้ง/ปี)", freq_total)
 with col3:
-    st.metric("✅ ตรวจแล้ว (เดือน)", completed_months)
+    st.metric("✅ ตรวจแล้ว", completed)
 
 st.markdown("<br>", unsafe_allow_html=True)
 
 col4, col5, col6 = st.columns(3)
 
 with col4:
-    st.metric("⏳ ยังไม่ตรวจ (เดือน)", not_checked_months)
+    st.metric("⏳ ยังไม่ตรวจ", not_checked)
 with col5:
     st.metric("📈 ความคืบหน้า", f"{progress_pct:.1f}%")
 with col6:
@@ -874,15 +873,9 @@ st.markdown(
 
 st.markdown(
     '<div style="text-align: center; color: #666; padding: 5px 0;">'
-    '🧪 Dashboard สารเคมี v41.7 (โครงสร้างสอดคล้องกับหน้าเสียง)</div>',
+    '🧪 Dashboard สารเคมี v41.8 (นับจำนวนแถว/แท่ง)</div>',
     unsafe_allow_html=True
 )
-# ============================================
-# FOOTER (โค้ดเดิม)
-# ============================================
-st.markdown('<hr style="margin: 0 auto; width: 80%;">', unsafe_allow_html=True)
-# ... โค้ด footer เดิม ...
-# ... โค้ด footer เดิม ...
 
-# ✅ เพิ่ม 2 บรรทัดนี้ต่อท้ายสุดเพื่อบันทึกค่าให้หน้า Home
+# ✅ เพิ่มบรรทัดนี้เพื่อบันทึกค่าให้หน้า Home
 st.session_state['chem_progress'] = progress_pct
