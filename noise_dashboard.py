@@ -6,6 +6,7 @@ import requests
 import re
 from io import StringIO
 from urllib.parse import quote
+import time
 
 
 # ============================================
@@ -293,10 +294,10 @@ def classify_status(status_text):
 
 
 # ============================================
-# ✅ อ่าน Google Sheets
+# ✅ อ่าน Google Sheets (เพิ่มระบบ Retry)
 # ============================================
 @st.cache_data(ttl=600, show_spinner=False)
-def read_google_sheet_public(sheet_id, sheet_name):
+def read_google_sheet_public(sheet_id, sheet_name, retries=3):
     if not sheet_id or not sheet_name:
         return None, "❌ ไม่พบ Sheet ID หรือชื่อชีต"
 
@@ -306,25 +307,32 @@ def read_google_sheet_public(sheet_id, sheet_name):
         f"/gviz/tq?tqx=out:csv&sheet={sheet_name_encoded}"
     )
 
-    try:
-        response = requests.get(url, timeout=30)
-        response.raise_for_status()
+    for attempt in range(retries):
+        try:
+            response = requests.get(url, timeout=15)
+            response.raise_for_status()
 
-        content_type = response.headers.get('Content-Type', '')
-        if 'text/html' in content_type:
-            return None, f"❌ Sheet '{sheet_name}' ไม่ Public"
+            content_type = response.headers.get('Content-Type', '')
+            if 'text/html' in content_type:
+                return None, f"❌ Sheet '{sheet_name}' ไม่ Public"
 
-        df = pd.read_csv(StringIO(response.text), header=None)
-        if df is not None and not df.empty:
-            return df, f"✅ สำเร็จ: {df.shape[0]} แถว, {df.shape[1]} คอลัมน์"
-        return None, "❌ ข้อมูลว่างเปล่า"
+            df = pd.read_csv(StringIO(response.text), header=None)
+            if df is not None and not df.empty:
+                return df, f"✅ สำเร็จ: {df.shape[0]} แถว, {df.shape[1]} คอลัมน์"
+            return None, "❌ ข้อมูลว่างเปล่า"
 
-    except requests.exceptions.Timeout:
-        return None, "❌ Error: timeout (30s)"
-    except requests.exceptions.ConnectionError:
-        return None, "❌ Error: ไม่สามารถเชื่อมต่อได้"
-    except Exception as e:
-        return None, f"❌ Error: {str(e)}"
+        except requests.exceptions.Timeout:
+            if attempt == retries - 1:
+                return None, "❌ Error: การเชื่อมต่อหมดเวลา (Timeout)"
+            time.sleep(1)
+        except requests.exceptions.ConnectionError:
+            if attempt == retries - 1:
+                return None, "❌ Error: ไม่สามารถเชื่อมต่ออินเทอร์เน็ตได้"
+            time.sleep(1)
+        except Exception as e:
+            return None, f"❌ Error: {str(e)}"
+
+    return None, "❌ ไม่สามารถโหลดข้อมูลได้"
 
 
 def detect_data_start(df):
@@ -638,7 +646,7 @@ st.sidebar.info(f"📊 แสดง {len(filtered_df)} รายการ")
 
 
 # ============================================
-# MAIN - 6 metrics (นับแบบรายเดือน / รายรอบ)
+# MAIN - 6 metrics (แก้ไขให้นับตามแถว/แท่ง)
 # ============================================
 # 1. จำนวนจุดตรวจ/ครั้ง
 location_count = filtered_df['บริเวณที่ตรวจวัด'].nunique() if not filtered_df.empty else 0
@@ -650,22 +658,20 @@ if not filtered_df.empty:
     df_freq['Freq_Num'] = df_freq['Frequency'].astype(str).str.extract(r'(\d+)').astype(float).fillna(0)
     freq_total = int(df_freq['Freq_Num'].max()) if not df_freq['Freq_Num'].empty else 0
 
-# 3. เป้าหมายเดือนทั้งหมด (4 เดือนตามรอบ Jan, Apr, July, Nov)
-total_target = len(ROUND_RANGES)
-
-# 4. ตรวจแล้ว (นับจำนวนเดือนที่มีการตรวจเสร็จสิ้นแล้ว หรือส่ง Test Report)
+# 3. คำนวณ "ตรวจแล้ว" (นับจำนวนแถว/แท่งสีเขียว)
 status_checked = ['ตรวจแล้ว', 'ส่ง Test Report']
-if not filtered_df.empty:
-    completed_months = filtered_df[filtered_df['สถานะ'].isin(status_checked)]['รอบ'].nunique()
-else:
-    completed_months = 0
+completed = int(filtered_df['สถานะ'].isin(status_checked).sum()) if not filtered_df.empty else 0
 
-# 5. ยังไม่ตรวจ (เดือนที่เหลือ)
-not_checked_months = max(0, total_target - completed_months)
+# 4. คำนวณ "ยังไม่ตรวจ" (นับจำนวนแถว/แท่งสีส้ม)
+status_not_checked = ['รอเปิด Permit', 'อยู่ระหว่างออกผล', 'ยังไม่ตรวจ']
+not_checked = int(filtered_df['สถานะ'].isin(status_not_checked).sum()) if not filtered_df.empty else 0
 
-# 6. ความคืบหน้า & ยังไม่ถึงกำหนดตรวจ
-progress_pct = (completed_months / total_target * 100) if total_target > 0 else 0
-not_yet_due_pct = (not_checked_months / total_target * 100) if total_target > 0 else 0
+# 5. ความคืบหน้า
+total_required = completed + not_checked
+progress_pct = (completed / total_required * 100) if total_required > 0 else 0
+
+# 6. ยังไม่ถึงกำหนดตรวจ
+not_yet_due_pct = (not_checked / total_required * 100) if total_required > 0 else 0
 
 
 # เริ่มแสดงผล
@@ -676,14 +682,14 @@ with col1:
 with col2:
     st.metric("⏱️ ความถี่ในการตรวจ (ครั้ง/ปี)", freq_total)
 with col3:
-    st.metric("✅ ตรวจแล้ว (เดือน)", completed_months)
+    st.metric("✅ ตรวจแล้ว", completed)
 
 st.markdown("<br>", unsafe_allow_html=True)
 
 col4, col5, col6 = st.columns(3)
 
 with col4:
-    st.metric("⏳ ยังไม่ตรวจ (เดือน)", not_checked_months)
+    st.metric("⏳ ยังไม่ตรวจ", not_checked)
 with col5:
     st.metric("📈 ความคืบหน้า", f"{progress_pct:.1f}%")
 with col6:
@@ -877,7 +883,7 @@ st.markdown(
 )
 st.markdown(
     f'<div style="text-align: center; color: #666; padding: 5px 0;">'
-    f'🔊 Dashboard สุขศาสตร์อุตสาหกรรม (เสียง) v40.0</div>',
+    f'🔊 Dashboard สุขศาสตร์อุตสาหกรรม (เสียง) v40.1</div>',
     unsafe_allow_html=True
 )
 st.markdown(
@@ -885,21 +891,6 @@ st.markdown(
     f'📊 จำนวนข้อมูลทั้งหมด: {len(df_long)} รายการ</div>',
     unsafe_allow_html=True
 )
-# ============================================
-# FOOTER (โค้ดเดิม)
-# ============================================
-st.markdown('<hr style="margin: 0 auto; width: 80%;">', unsafe_allow_html=True)
-# ... โค้ด footer เดิม ...
-# ... โค้ด footer เดิม ...
-
-# ✅ เพิ่ม 2 บรรทัดนี้ต่อท้ายสุดเพื่อบันทึกค่าให้หน้า Home
-st.session_state['noise_progress'] = progress_pct
-# ============================================
-# FOOTER (โค้ดเดิม)
-# ============================================
-st.markdown('<hr style="margin: 0 auto; width: 80%;">', unsafe_allow_html=True)
-# ... โค้ด footer เดิม ...
 
 # ✅ เพิ่มบรรทัดนี้เพื่อบันทึกค่าให้หน้า Home
-st.session_state['noise_progress'] = progress_pct
 st.session_state['noise_progress'] = progress_pct
