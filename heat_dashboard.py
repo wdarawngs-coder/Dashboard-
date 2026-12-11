@@ -886,3 +886,10 @@ total_req = df_yearly['จำนวนที่ต้องตรวจ'].sum()
 total_chk = df_yearly['จำนวนตรวจแล้ว'].sum()
 overall_progress = (total_chk / total_req * 100) if total_req > 0 else 0
 st.session_state['heat_progress'] = overall_progress
+# ✅ เพิ่มต่อท้ายสุดของ dashboard ความร้อน (ต่อจาก st.session_state['heat_progress'] = overall_progress)
+_by_year = {}
+for _y, _g in df_yearly.groupby('ปี'):
+    _req = _g['จำนวนที่ต้องตรวจ'].sum()
+    _chk = _g['จำนวนตรวจแล้ว'].sum()
+    _by_year[str(_y)] = (_chk / _req * 100) if _req > 0 else None
+st.session_state['heat_progress_by_year'] = _by_year
