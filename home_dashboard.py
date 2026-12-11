@@ -107,6 +107,86 @@ def render_home():
         st.metric(label="🔊 เสียง", value=f"{noise_p:.1f}%")
         st.metric(label="🌡️ ความร้อน", value=f"{heat_p:.1f}%")
 
+    # ============================================
+    # 📅 ความคืบหน้ารายปี
+    # ============================================
+    st.markdown("""
+    <h3 style="text-align: center; color: #1f4e79; font-size: 24px; margin: 50px 0 25px 0;">
+        📅 ความคืบหน้าแยกรายปี
+    </h3>
+    """, unsafe_allow_html=True)
+
+    YEARS = ['2569', '2570', '2571', '2572']
+    CATEGORIES = [
+        ('🧪 สารเคมี', 'chem_progress_by_year', '#2E86AB'),
+        ('🔊 เสียง', 'noise_progress_by_year', '#f39c12'),
+        ('🌡️ ความร้อน', 'heat_progress_by_year', '#e74c3c'),
+    ]
+
+    def _get(key, year):
+        d = st.session_state.get(key, {}) or {}
+        v = d.get(year, d.get(int(year)))
+        return None if v is None else float(v)
+
+    def _fmt(v):
+        return "—" if v is None else f"{v:.1f}%"
+
+    # การ์ดรายปี: แต่ละปีแสดงรายด้าน + ค่าเฉลี่ย (เฉพาะด้านที่มีข้อมูล)
+    year_cols = st.columns(len(YEARS))
+    for col, y in zip(year_cols, YEARS):
+        vals = [_get(key, y) for _, key, _ in CATEGORIES]
+        have = [v for v in vals if v is not None]
+        avg = sum(have) / len(have) if have else None
+        rows = "".join(
+            f'<div style="display:flex; justify-content:space-between; '
+            f'padding:4px 0; font-size:15px; color:#333;">'
+            f'<span>{name}</span><b>{_fmt(v)}</b></div>'
+            for (name, _, _), v in zip(CATEGORIES, vals)
+        )
+        with col:
+            st.markdown(f"""
+            <div style="background:#f8f9fa; padding:20px; border-radius:12px;
+                        border-top:4px solid #2E86AB; min-height:210px;">
+                <div style="text-align:center; font-size:18px; font-weight:700;
+                            color:#1f4e79;">ปี {y}</div>
+                <div style="text-align:center; font-size:32px; font-weight:700;
+                            color:#2ecc71; margin:8px 0 12px 0;">{_fmt(avg)}</div>
+                {rows}
+            </div>
+            """, unsafe_allow_html=True)
+
+    # แจ้งด้านที่ยังไม่ส่งข้อมูลรายปีมา (ยังไม่เปิดหน้านั้น / หน้านั้น error / ยังไม่ได้เพิ่มโค้ด)
+    _missing = [name for name, key, _ in CATEGORIES
+                if key not in st.session_state]
+    if _missing:
+        st.warning(
+            "ยังไม่ได้รับข้อมูลรายปีจาก: " + ", ".join(_missing) +
+            " — ให้เปิดหน้า Dashboard นั้นก่อน 1 ครั้งแล้วกลับมาที่ Home "
+            "(ถ้าเปิดแล้วยังขึ้นแบบนี้ แปลว่าหน้านั้นยังมี error หรือยังไม่ได้ใส่โค้ดบันทึกรายปี)"
+        )
+
+    st.markdown(
+        "<p style='text-align:center; color:#888; font-size:13px; margin-top:12px;'>"
+        "ค่าเฉลี่ยของแต่ละปีคิดจากด้านที่มีข้อมูลเท่านั้น • \"—\" = ยังไม่มีข้อมูลปีนั้น"
+        "</p>", unsafe_allow_html=True)
+
+    # กราฟเปรียบเทียบ
+    fig_year = go.Figure()
+    for name, key, color in CATEGORIES:
+        ys = [_get(key, y) for y in YEARS]
+        fig_year.add_trace(go.Bar(
+            x=[f"ปี {y}" for y in YEARS],
+            y=[v if v is not None else 0 for v in ys],
+            name=name, marker_color=color,
+            text=[_fmt(v) for v in ys], textposition='outside',
+        ))
+    fig_year.update_layout(
+        barmode='group', height=380, yaxis=dict(range=[0, 115], title='%'),
+        margin=dict(l=10, r=10, t=20, b=10),
+        legend=dict(orientation='h', y=-0.15, x=0.5, xanchor='center'),
+    )
+    st.plotly_chart(fig_year, use_container_width=True)
+
     st.info("💡 *หมายเหตุ: ตัวเลขจะอัปเดตเมื่อคุณคลิกเข้าไปดูในหน้า Dashboard ของแต่ละหมวดหมู่แล้ว*")
 
     # ============================================
