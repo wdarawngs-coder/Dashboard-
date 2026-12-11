@@ -237,6 +237,10 @@ def classify_status(status_text):
     for c in ['\u200b', '\ufeff', '\u00a0', '\u200c', '\u200d']:
         s_norm = s_norm.replace(c, '')
 
+    # "ยกเลิกตรวจ" ให้นับเป็นตรวจแล้ว (ต้องเช็กก่อนกลุ่ม "ยกเลิก")
+    if 'ยกเลิกตรวจ' in s_norm:
+        return 'ตรวจแล้ว'
+
     if any(k in s_norm for k in [
         'ยกเลิก', 'ลูกค้าแจ้งยกเลิก', 'ไม่มีplant',
         'plantแจ้งsd', 'แจ้งยกเลิก', 'plantยกเลิก',
