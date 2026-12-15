@@ -57,65 +57,7 @@ def render_home():
     </h3>
     """, unsafe_allow_html=True)
 
-    # ดึงค่าที่หน้าอื่นคำนวณไว้แล้ว
-    chem_p = st.session_state.get('chem_progress', 0)
-    noise_p = st.session_state.get('noise_progress', 0)
-    heat_p = st.session_state.get('heat_progress', 0)
-
-    # คำนวณเปอร์เซ็นต์รวม (ค่าเฉลี่ยของ 3 ด้าน)
-    overall_pct = (chem_p + noise_p + heat_p) / 3
-
-    # แบ่งคอลัมน์: ซ้าย(กราฟวงกลม) 1 ส่วน, ขวา(รายละเอียด) 2 ส่วน
-    col_chart, col_details = st.columns([1, 2])
-
-    with col_chart:
-        # สร้างกราฟ Donut Chart
-        fig = go.Figure(data=[go.Pie(
-            values=[overall_pct, 100 - overall_pct],
-            labels=['ความคืบหน้า', ''],
-            hole=0.7,
-            marker_colors=['#2ecc71', '#e0e0e0'],
-            textinfo='none',
-            hoverinfo='label+percent',
-            direction='clockwise',
-            sort=False
-        )])
-        
-        # ใส่ตัวเลขเปอร์เซ็นต์ตรงกลางวงกลม
-        fig.add_annotation(
-            text=f"<b>{overall_pct:.1f}%</b>",
-            x=0.5, y=0.5,
-            font=dict(size=28, color='#1f4e79'),
-            showarrow=False
-        )
-
-        fig.update_layout(
-            showlegend=False,
-            margin=dict(l=10, r=10, t=10, b=10),
-            height=280,
-            paper_bgcolor='rgba(0,0,0,0)',
-            plot_bgcolor='rgba(0,0,0,0)'
-        )
-        
-        st.plotly_chart(fig, use_container_width=True)
-        st.markdown(f"<p style='text-align: center; color: #666; font-weight: bold; margin-top: -15px;'>ความคืบหน้ารวม</p>", unsafe_allow_html=True)
-
-    with col_details:
-        # แสดงรายละเอียดแต่ละด้าน
-        st.markdown("<br>", unsafe_allow_html=True)
-        st.metric(label="🧪 สารเคมี", value=f"{chem_p:.1f}%")
-        st.metric(label="🔊 เสียง", value=f"{noise_p:.1f}%")
-        st.metric(label="🌡️ ความร้อน", value=f"{heat_p:.1f}%")
-
-    # ============================================
-    # 📅 ความคืบหน้ารายปี
-    # ============================================
-    st.markdown("""
-    <h3 style="text-align: center; color: #1f4e79; font-size: 24px; margin: 50px 0 25px 0;">
-        📅 ความคืบหน้าแยกรายปี
-    </h3>
-    """, unsafe_allow_html=True)
-
+    # ตัวเลือกปี: ทุกปีรวม หรือเลือกดูทีละปี
     YEARS = ['2569', '2570', '2571', '2572']
     CATEGORIES = [
         ('🧪 สารเคมี', 'chem_progress_by_year', '#2E86AB'),
@@ -130,6 +72,82 @@ def render_home():
 
     def _fmt(v):
         return "—" if v is None else f"{v:.1f}%"
+
+    ALL_LABEL = "ทุกปีรวม"
+    year_choice = st.radio(
+        "แสดงความคืบหน้าของ:",
+        options=[ALL_LABEL] + [f"ปี {y}" for y in YEARS],
+        horizontal=True, key="home_year_filter",
+    )
+
+    # ดึงค่าที่หน้าอื่นคำนวณไว้แล้ว
+    if year_choice == ALL_LABEL:
+        chem_p = st.session_state.get('chem_progress', 0)
+        noise_p = st.session_state.get('noise_progress', 0)
+        heat_p = st.session_state.get('heat_progress', 0)
+        vals = [chem_p, noise_p, heat_p]
+    else:
+        sel_year = year_choice.replace("ปี ", "")
+        chem_p = _get('chem_progress_by_year', sel_year)
+        noise_p = _get('noise_progress_by_year', sel_year)
+        heat_p = _get('heat_progress_by_year', sel_year)
+        vals = [chem_p, noise_p, heat_p]
+
+    # เปอร์เซ็นต์รวม = ค่าเฉลี่ยของด้านที่มีข้อมูล
+    have = [v for v in vals if v is not None]
+    overall_pct = sum(have) / len(have) if have else None
+    _pct_for_chart = overall_pct if overall_pct is not None else 0
+
+    # แบ่งคอลัมน์: ซ้าย(กราฟวงกลม) 1 ส่วน, ขวา(รายละเอียด) 2 ส่วน
+    col_chart, col_details = st.columns([1, 2])
+
+    with col_chart:
+        # สร้างกราฟ Donut Chart
+        fig = go.Figure(data=[go.Pie(
+            values=[_pct_for_chart, 100 - _pct_for_chart],
+            labels=['ความคืบหน้า', 'ยังไม่เสร็จ'],
+            hole=0.7,
+            marker_colors=['#2ecc71', '#e0e0e0'],
+            textinfo='none',
+            hoverinfo='label+percent',
+            direction='clockwise',
+            sort=False
+        )])
+        
+        # ใส่ตัวเลขเปอร์เซ็นต์ตรงกลางวงกลม
+        fig.add_annotation(
+            text=f"<b>{_fmt(overall_pct)}</b>",
+            x=0.5, y=0.5,
+            font=dict(size=28, color='#1f4e79'),
+            showarrow=False
+        )
+
+        fig.update_layout(
+            showlegend=False,
+            margin=dict(l=10, r=10, t=10, b=10),
+            height=280,
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)'
+        )
+        
+        st.plotly_chart(fig, use_container_width=True)
+        st.markdown(f"<p style='text-align: center; color: #666; font-weight: bold; margin-top: -15px;'>ความคืบหน้ารวม ({year_choice})</p>", unsafe_allow_html=True)
+
+    with col_details:
+        # แสดงรายละเอียดแต่ละด้าน
+        st.markdown("<br>", unsafe_allow_html=True)
+        st.metric(label="🧪 สารเคมี", value=_fmt(chem_p))
+        st.metric(label="🔊 เสียง", value=_fmt(noise_p))
+        st.metric(label="🌡️ ความร้อน", value=_fmt(heat_p))
+
+    # ============================================
+    # 📅 ความคืบหน้ารายปี
+    # ============================================
+    st.markdown("""
+    <h3 style="text-align: center; color: #1f4e79; font-size: 24px; margin: 50px 0 25px 0;">
+        📅 ความคืบหน้าแยกรายปี
+    </h3>
+    """, unsafe_allow_html=True)
 
     # การ์ดรายปี: แต่ละปีแสดงรายด้าน + ค่าเฉลี่ย (เฉพาะด้านที่มีข้อมูล)
     year_cols = st.columns(len(YEARS))
