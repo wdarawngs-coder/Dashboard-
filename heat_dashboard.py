@@ -465,6 +465,14 @@ def transform_data_heat(df_raw):
 # ============================================
 # อ่านข้อมูล
 # ============================================
+# 🔄 ปุ่มรีเฟรชข้อมูล: ล้างแคชแล้วโหลดชีตใหม่ทันที
+if st.sidebar.button(
+    "🔄 รีเฟรชข้อมูล", key="heat_refresh_btn",
+    help="ดึงข้อมูลล่าสุดจาก Google Sheets"):
+    st.cache_data.clear()
+    st.rerun()
+st.sidebar.caption("กดเมื่อแก้ชีตแล้วอยากเห็นผลทันที")
+
 df_raw = None
 message = ""
 source_label = ""
@@ -596,6 +604,33 @@ tab_overview, tab_2569, tab_2570, tab_2571, tab_2572 = st.tabs([
 ])
 
 
+def render_metrics(rec, yearly):
+    """การ์ดตัวเลขสรุป 2 แถว x 3 (หน้าตาเหมือนแดชบอร์ดสารเคมี)"""
+    if rec is None or rec.empty:
+        n_loc, freq_total, done, not_done, total = 0, 0, 0, 0, 0
+    else:
+        n_loc = rec['บริเวณที่ตรวจวัด'].nunique()
+        freq_total = int(rec['Frequency'].max()) if rec['Frequency'].notna().any() else 0
+        done = int((rec['สถานะ'] == 'ตรวจแล้ว').sum())
+        not_done = int(rec['สถานะ'].isin(
+            ['รอเปิด Permit', 'อยู่ระหว่างออกผล', 'ยังไม่ตรวจ']).sum())
+        total = len(rec)
+    req = yearly['จำนวนที่ต้องตรวจ'].sum() if yearly is not None and not yearly.empty else 0
+    chk = yearly['จำนวนตรวจแล้ว'].sum() if yearly is not None and not yearly.empty else 0
+    pct = (chk / req * 100) if req > 0 else 0.0
+    not_due = (not_done / total * 100) if total > 0 else 0.0
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("📍 จำนวนจุดตรวจ/ครั้ง", n_loc)
+    c2.metric("⏱️ ความถี่ในการตรวจ (ครั้ง/ปี)", freq_total)
+    c3.metric("✅ ตรวจแล้ว", done)
+    st.markdown("<br>", unsafe_allow_html=True)
+    c4, c5, c6 = st.columns(3)
+    c4.metric("⏳ ยังไม่ตรวจ", not_done)
+    c5.metric("📈 ความคืบหน้า", f"{pct:.1f}%")
+    c6.metric("📅 ยังไม่ถึงกำหนดตรวจ", f"{not_due:.1f}%")
+
+
 def render_year(year_be, tab, year_rounds):
     with tab:
         yr_yearly = df_yearly[df_yearly['ปี'] == year_be].copy()
@@ -608,35 +643,7 @@ def render_year(year_be, tab, year_rounds):
                 yr_records['สถานะ'].isin(selected_statuses)
             ]
 
-        col1, col2, col3, col4, col5, col6 = st.columns(6)
-        with col1:
-            st.metric("📋 จุดตรวจ", len(yr_records))
-        with col2:
-            st.metric("📍 จุด (ไม่ซ้ำ)",
-                      yr_records['บริเวณที่ตรวจวัด'].nunique()
-                      if not yr_records.empty else 0)
-        with col3:
-            completed = yr_records[
-                yr_records['สถานะ'] == 'ตรวจแล้ว'
-            ].shape[0] if not yr_records.empty else 0
-            st.metric("✅ ตรวจแล้ว", completed)
-        with col4:
-            in_progress = yr_records[
-                yr_records['สถานะ'] == 'อยู่ระหว่างออกผล'
-            ].shape[0] if not yr_records.empty else 0
-            st.metric("🔄 ระหว่าง", in_progress)
-        with col5:
-            waiting = yr_records[
-                yr_records['สถานะ'] == 'รอเปิด Permit'
-            ].shape[0] if not yr_records.empty else 0
-            st.metric("⏳ รอเปิด Permit", waiting)
-        with col6:
-            total_req = (yr_yearly['จำนวนที่ต้องตรวจ'].sum()
-                         if not yr_yearly.empty else 0)
-            total_chk = (yr_yearly['จำนวนตรวจแล้ว'].sum()
-                         if not yr_yearly.empty else 0)
-            pct = round(total_chk / total_req * 100, 1) if total_req > 0 else 0
-            st.metric(f"📈 % ปี {year_be}", f"{pct:.1f}%")
+        render_metrics(yr_records, yr_yearly)
 
         st.markdown('<hr style="margin: 0 auto; width: 80%;">',
                     unsafe_allow_html=True)
@@ -732,35 +739,7 @@ with tab_overview:
             filtered_records['สถานะ'].isin(selected_statuses)
         ]
 
-    col1, col2, col3, col4, col5, col6 = st.columns(6)
-    with col1:
-        st.metric("📋 จุดตรวจ (รอบ)", len(filtered_records))
-    with col2:
-        st.metric("📍 จุด (ไม่ซ้ำ)",
-                  filtered_records['บริเวณที่ตรวจวัด'].nunique()
-                  if not filtered_records.empty else 0)
-    with col3:
-        completed = filtered_records[
-            filtered_records['สถานะ'] == 'ตรวจแล้ว'
-        ].shape[0] if not filtered_records.empty else 0
-        st.metric("✅ ตรวจแล้ว", completed)
-    with col4:
-        in_progress = filtered_records[
-            filtered_records['สถานะ'] == 'อยู่ระหว่างออกผล'
-        ].shape[0] if not filtered_records.empty else 0
-        st.metric("🔄 ระหว่าง", in_progress)
-    with col5:
-        waiting = filtered_records[
-            filtered_records['สถานะ'] == 'รอเปิด Permit'
-        ].shape[0] if not filtered_records.empty else 0
-        st.metric("⏳ รอเปิด Permit", waiting)
-    with col6:
-        total_req = (filtered_yearly['จำนวนที่ต้องตรวจ'].sum()
-                     if not filtered_yearly.empty else 0)
-        total_chk = (filtered_yearly['จำนวนตรวจแล้ว'].sum()
-                     if not filtered_yearly.empty else 0)
-        pct = round(total_chk / total_req * 100, 1) if total_req > 0 else 0
-        st.metric("📈 เปอร์เซ็นต์รวม", f"{pct:.1f}%")
+    render_metrics(filtered_records, filtered_yearly)
 
     st.markdown('<hr style="margin: 0 auto; width: 80%;">',
                 unsafe_allow_html=True)
@@ -782,6 +761,7 @@ with tab_overview:
         fig_year.update_traces(texttemplate='%{text:.1f}%',
                                 textposition='outside')
         fig_year.update_layout(height=400, coloraxis_showscale=False)
+        fig_year.update_xaxes(type='category', categoryorder='category ascending')
         st.plotly_chart(fig_year, use_container_width=True,
                         key='fig_year_overview')
 
@@ -815,6 +795,7 @@ with tab_overview:
         )
         fig_year2.update_traces(textposition='inside')
         fig_year2.update_layout(height=400)
+        fig_year2.update_xaxes(type='category', categoryorder='category ascending')
         st.plotly_chart(fig_year2, use_container_width=True,
                         key='fig_year2_overview')
 
