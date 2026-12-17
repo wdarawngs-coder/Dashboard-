@@ -284,6 +284,7 @@ def try_parse_status(val):
       'ยังไม่ตรวจ',
       'ตรวจไม่ได้',
       'ลูกค้าแจ้ง',
+      'ยังไม่ถึงแผน',
       'plantแจ้ง',
       'plantยกเลิก',
   ]
@@ -302,6 +303,10 @@ def classify_status(status_text):
   s_norm = re.sub(r'\s+', '', s_raw).lower()
   for c in ['\u200b', '\ufeff', '\xa0', '\u200c', '\u200d']:
     s_norm = s_norm.replace(c, '')
+
+  # สถานะ "ยังไม่ถึงแผนตรวจฯ" = ยังไม่ถึงกำหนด ให้คิดว่าไม่มี (ไม่นับเป็นงานที่ต้องตรวจ)
+  if 'ยังไม่ถึงแผน' in s_norm:
+    return BLANK_STATUS
 
   if any(
       k in s_norm
@@ -793,6 +798,14 @@ def transform_data(df_raw, round_conf):
 st.set_page_config(
     page_title='Dashboard เสียง IRPC', page_icon='🔊', layout='wide'
 )
+
+# 🔄 ปุ่มรีเฟรชข้อมูล: ล้างแคชแล้วโหลดชีตใหม่ทันที
+if st.sidebar.button(
+    "🔄 รีเฟรชข้อมูล", key="noise_refresh_btn",
+    help="ดึงข้อมูลล่าสุดจาก Google Sheets"):
+    st.cache_data.clear()
+    st.rerun()
+st.sidebar.caption("กดเมื่อแก้ชีตแล้วอยากเห็นผลทันที")
 
 with st.spinner(f'⏳ กำลังโหลดชีต {SHEET_NAME}...'):
   df_raw, message = read_google_sheet_public(GSHEET_ID, SHEET_NAME, SHEET_GID)
