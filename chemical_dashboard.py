@@ -20,6 +20,7 @@ GSHEET_GID = "985340998"           # gid ของแท็บ สารเค�
 # ปีที่ต้องมีแท็บเสมอ (ถ้ายังไม่มีข้อมูลจะแสดงว่า "ไม่มีข้อมูล")
 DASHBOARD_YEARS = ['2569', '2570', '2571', '2572']
 
+LOGIC_VERSION = 4   # เพิ่มเลขเมื่อแก้กติกาสถานะ (กันแคชเก่าค้าง)
 EMPTY_TEXT = 'ไม่มี'
 BLANK_STATUS = 'ไม่มี'   # ช่องว่าง (ไม่ได้ติ๊ก/ไม่มีสถานะ) ไม่นับเป็นงานที่ต้องตรวจ
 
@@ -246,6 +247,7 @@ def try_parse_status(val):
         'ปิดปรับปรุง', 'permit', 'รอเปิด',
         'อยู่ระหว่าง', 'ตรวจแล้ว', 'งานเลื่อน',
         'ตรวจไม่ได้', 'ไม่มีplant', 'plantแจ้ง',
+        'ยังไม่ถึงแผน',
     ]
 
     if not any(k in text_norm for k in status_keywords_norm):
@@ -262,6 +264,10 @@ def classify_status(status_text):
     s_norm = re.sub(r'\s+', '', s_raw).lower()
     for c in ['​', '﻿', ' ', '‌', '‍']:
         s_norm = s_norm.replace(c, '')
+
+    # สถานะ "ยังไม่ถึงแผนตรวจฯ" ให้คิดว่า "ยังไม่ตรวจ"
+    if 'ยังไม่ถึงแผน' in s_norm:
+        return 'ยังไม่ตรวจ'
 
     if any(k in s_norm for k in [
         'ยกเลิก', 'ลูกค้าแจ้งยกเลิก', 'ไม่มีplant',
@@ -359,7 +365,7 @@ def read_google_sheet(sheet_id, sheet_name, gid=None, retries=3):
 # ============================================
 # คอลัมน์ที่ไม่ใช้ (ช่วงตัวอักษรแบบชีต เช่น ("AA", "AQ")) จะถูกเคลียร์เป็นว่างก่อนตรวจจับ
 # ตั้งเป็น None ถ้าไม่ต้องการข้าม
-SKIP_COL_RANGE = ("AA", "AQ")
+SKIP_COL_RANGE = None
 
 
 def _col_index(letters):
@@ -367,6 +373,22 @@ def _col_index(letters):
     for ch in letters.upper():
         n = n * 26 + (ord(ch) - 64)
     return n - 1
+
+
+# ช่วงคอลัมน์ของแต่ละปี (ตามชีต) ใช้แทนการอ่านป้ายปีจากหัวตาราง
+YEAR_COL_OVERRIDE = {
+    2570: ("AA", "AU"),
+    2571: ("AV", "BP"),
+    2572: ("BQ", "CK"),
+}
+
+
+def override_year(c):
+    """ปีที่กำหนดตามช่วงคอลัมน์ (ถ้ามี)"""
+    for y, (a, b) in YEAR_COL_OVERRIDE.items():
+        if _col_index(a) <= c <= _col_index(b):
+            return y
+    return None
 
 
 def blank_skipped_cols(df):
@@ -526,7 +548,7 @@ def header_debug_df(df_raw):
         rows.append({
             'คอลัมน์': f"{col_letter(c)} ({c})",
             'หัวตาราง (รวมทุกแถวหัว)': texts[c],
-            'ปีที่จับได้': find_year(texts[c]) if texts[c] else None,
+            'ปีที่จับได้': (override_year(c) or find_year(texts[c])) if texts[c] else None,
             'รอบที่จับได้': find_round_nearest(hrows[c]) if texts[c] else None,
             'ชนิดข้อมูล': detect_col_role(col),
             'จำนวนช่องที่มีค่า': int(col.notna().sum()),
@@ -556,7 +578,7 @@ def build_round_conf(df_raw):
         text = header_texts[c]
         if not text:
             continue
-        y = find_year(text)
+        y = override_year(c) or find_year(text)
         if y is not None:
             last_year = y
         year = y if y is not None else last_year
@@ -611,7 +633,8 @@ def show_raw_preview(df_raw, n_rows=30):
 # แปลงข้อมูล: Wide → Long
 # ============================================
 @st.cache_data(show_spinner=False)
-def transform_data_chem(df_raw, round_conf, sched=None):
+def transform_data_chem(df_raw, round_conf, sched=None, logic_ver=0):
+    # logic_ver: เปลี่ยนเลขนี้เมื่อแก้กติกาสถานะ เพื่อล้างแคชเก่าอัตโนมัติ
     sched = sched or {}
     _covered = sched.get(('__covered__', ''), set())
 
@@ -753,6 +776,14 @@ st.set_page_config(
     layout="wide"
 )
 
+# 🔄 ปุ่มรีเฟรชข้อมูล: ล้างแคชแล้วโหลดชีตใหม่ทันที
+if st.sidebar.button(
+    "🔄 รีเฟรชข้อมูล", key="chem_refresh_btn",
+    help="ดึงข้อมูลล่าสุดจาก Google Sheets"):
+    st.cache_data.clear()
+    st.rerun()
+st.sidebar.caption("กดเมื่อแก้ชีตแล้วอยากเห็นผลทันที")
+
 with st.spinner("⏳ กำลังโหลดข้อมูล..."):
     df_raw, message = read_google_sheet(GSHEET_ID, GSHEET_SHEET_NAME, GSHEET_GID)
     sched_mask = build_schedule_mask(df_raw)
@@ -763,7 +794,7 @@ if df_raw is None:
     st.stop()
 
 round_conf, conf_mode = build_round_conf(df_raw)
-df_long = transform_data_chem(df_raw, round_conf, sched_mask)
+df_long = transform_data_chem(df_raw, round_conf, sched_mask, logic_ver=LOGIC_VERSION)
 
 if df_long is None or df_long.empty:
     st.error("❌ ไม่พบข้อมูลที่สามารถแปลงได้")
@@ -1056,6 +1087,11 @@ def render_dashboard(df, kp):
 
     st.markdown(HR, unsafe_allow_html=True)
 
+    # ถ้าทุกรายการเป็น "ไม่มี" (เช่น ยังไม่ถึงแผนตรวจฯ) จะไม่มีอะไรให้วาดกราฟ
+    if (df['สถานะ'] != BLANK_STATUS).sum() == 0:
+        st.info("💡 ยังไม่มีงานที่ต้องตรวจในส่วนนี้ (ทุกรายการเป็น \"ไม่มี\" / ยังไม่ถึงแผนตรวจฯ) จึงยังไม่มีกราฟสถานะ")
+        return
+
     # ---------- กราฟ: แยกตามปี (เฉพาะภาพรวม) ----------
     if kp == 'all' and df['ปี'].nunique() > 1:
         st.subheader("📅 ความคืบหน้าแยกตามปี")
@@ -1067,7 +1103,9 @@ def render_dashboard(df, kp):
             title='จำนวนการตรวจแยกตามปีและสถานะ'
         )
         fig_y.update_traces(textposition='inside')
-        fig_y.update_xaxes(type='category')
+        fig_y.update_xaxes(type='category',
+                       categoryorder='array',
+                       categoryarray=sorted(by_year['ปี'].unique()))
         fig_y.update_layout(title_x=0.5, height=400)
         st.plotly_chart(fig_y, use_container_width=True, key=f'{kp}_fig_year')
         st.markdown(HR, unsafe_allow_html=True)
